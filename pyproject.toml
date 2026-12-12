@@ -1,22 +1,47 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "spotify-tui"
 version = "0.2.0"
-description = "Terminal UI for Spotify"
+description = "A fast, keyboard-driven terminal player for Spotify. Runs the Spotify app in the background."
+readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mauricio Lemus" }]
+keywords = ["spotify", "tui", "terminal", "music", "textual", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Players",
+]
 dependencies = [
     "python-dotenv>=1.2.2",
     "spotipy>=2.26.0",
-    "textual>=0.80",
+    "textual>=0.86",
 ]
 
-[tool.setuptools]
-py-modules = ["main", "spotify", "app", "launcher"]
 
 [project.scripts]
 spotifytui = "main:cli"
 spotify-tui = "main:cli"
+
+[project.urls]
+Homepage = "https://github.com/mauriciolemusr/simple-spotify-tui"
+Issues = "https://github.com/mauriciolemusr/simple-spotify-tui/issues"
+
+[tool.setuptools]
+py-modules = ["main", "spotify", "app", "launcher", "demo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

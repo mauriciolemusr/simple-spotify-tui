@@ -70,6 +70,20 @@ def test_app_not_online_in_time_never_hides_a_login_window(monkeypatch):
     assert calls == {"start": 1, "hide": 0}
 
 
+def test_linux_finds_native_then_flatpak(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(launcher.shutil, "which", lambda n: "/usr/bin/spotify" if n == "spotify" else None)
+    assert launcher.find_spotify() == ["/usr/bin/spotify", "--minimized"]
+    monkeypatch.setattr(launcher.shutil, "which", lambda n: "/usr/bin/flatpak" if n == "flatpak" else None)
+    monkeypatch.setattr(launcher.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0))
+    assert launcher.find_spotify() == ["/usr/bin/flatpak", "run", "com.spotify.Client", "--minimized"]
+    monkeypatch.setattr(launcher.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 1))
+    assert launcher.find_spotify() is None
+
+
 def test_config_dir_windows_uses_appdata_unless_old_config_exists(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
