@@ -1,10 +1,7 @@
 """Quitting spotifytui also quits the Spotify desktop app of this computer (but never a phone or other device)."""
 
 import os
-import shutil
-import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -119,24 +116,45 @@ def test_pick_device_does_not_mark_a_phone(monkeypatch):
     assert spotify.PLAYS_ON_THIS_COMPUTER is False
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="real process test for Windows")
-def test_windows_quit_ends_a_real_spotify_exe(tmp_path):
-    """A stand-in process named Spotify.exe (a copy of ping.exe) is ended for real."""
-    fake = tmp_path / "Spotify.exe"
-    shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), fake)
-    p = subprocess.Popen([str(fake), "-n", "120", "127.0.0.1"], stdout=subprocess.DEVNULL,
-                         creationflags=0x08000000)
-    try:
-        for _ in range(40):
-            if launcher.spotify_running():
-                break
-            time.sleep(0.1)
-        assert launcher.spotify_running()
-        t0 = time.monotonic()
-        assert launcher.quit_spotify(timeout=2) is True
-        assert time.monotonic() - t0 < 15
-        assert p.wait(timeout=5) is not None
-        assert not launcher.spotify_running()
-    finally:
-        if p.poll() is None:
-            p.kill()
+def _fake_os(monkeypatch, platform, running):
+    """Fake the process list: `running` is the list of answers spotify_running() gives, in order."""
+    cmds = []
+    answers = list(running)
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(launcher, "spotify_running", lambda: answers.pop(0) if len(answers) > 1 else answers[0])
+    monkeypatch.setattr(launcher.subprocess, "run", lambda cmd, **k: cmds.append(cmd))
+    monkeypatch.setattr(launcher.shutil, "which", lambda n: None)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    return cmds
+
+
+def test_quit_not_running_does_nothing(monkeypatch):
+    cmds = _fake_os(monkeypatch, "win32", [False])
+    assert launcher.quit_spotify() is True
+    assert cmds == []
+
+
+def test_quit_windows_polite_close_is_enough(monkeypatch):
+    cmds = _fake_os(monkeypatch, "win32", [True, False])
+    assert launcher.quit_spotify(timeout=1) is True
+    assert cmds == [["taskkill", "/IM", "Spotify.exe", "/T"]]
+
+
+def test_quit_windows_forces_when_it_stays_in_the_tray(monkeypatch):
+    t = iter(range(0, 10_000))
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: next(t))
+    cmds = _fake_os(monkeypatch, "win32", [True] * 5 + [False])
+    launcher.quit_spotify(timeout=2)
+    assert cmds == [["taskkill", "/IM", "Spotify.exe", "/T"], ["taskkill", "/IM", "Spotify.exe", "/T", "/F"]]
+
+
+def test_quit_macos_asks_the_app_to_quit(monkeypatch):
+    cmds = _fake_os(monkeypatch, "darwin", [True, False])
+    assert launcher.quit_spotify(timeout=1) is True
+    assert cmds == [["osascript", "-e", 'quit app "Spotify"']]
+
+
+def test_quit_linux_uses_pkill(monkeypatch):
+    cmds = _fake_os(monkeypatch, "linux", [True, False])
+    assert launcher.quit_spotify(timeout=1) is True
+    assert cmds == [["pkill", "-x", "spotify"]]
