@@ -1,0 +1,140 @@
+"""Platform helpers: the config folder, and starting the Spotify desktop app in the background."""
+
+from __future__ import annotations
+
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# Windows process flags. Never DETACHED_PROCESS: a console-less parent makes console children open windows.
+_CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+_SW_HIDE = 0
+_SW_SHOWMINNOACTIVE = 7
+
+
+def config_dir() -> Path:
+    """%APPDATA%\\spotify-tui on Windows, ~/.config/spotify-tui elsewhere."""
+    old = Path.home() / ".config" / "spotify-tui"
+    if sys.platform == "win32" and os.environ.get("APPDATA") and not (old / ".env").exists():
+        return Path(os.environ["APPDATA"]) / "spotify-tui"
+    return old
+
+
+def find_spotify() -> list[str] | None:
+    """The command that starts the Spotify desktop app minimized, or None when it is not installed."""
+    if sys.platform == "win32":
+        candidates = [
+            Path(os.environ.get("APPDATA", "")) / "Spotify" / "Spotify.exe",                         # spotify.com installer
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps" / "Spotify.exe",  # Microsoft Store alias
+        ]
+        for exe in candidates:
+            if exe.is_file():
+                return [str(exe), "--minimized"]
+        return None
+    if sys.platform == "darwin":
+        if Path("/Applications/Spotify.app").exists() or (Path.home() / "Applications" / "Spotify.app").exists():
+            return ["open", "-g", "-a", "Spotify"]  # -g: do not bring it to the front
+        return None
+    exe = shutil.which("spotify")
+    return [exe, "--minimized"] if exe else None
+
+
+def spotify_running() -> bool:
+    """True when a Spotify desktop process runs for this user."""
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Spotify.exe", "/NH"], capture_output=True,
+                                 text=True, timeout=10, creationflags=0x08000000).stdout
+            return "spotify.exe" in out.lower()
+        return subprocess.run(["pgrep", "-x", "spotify" if sys.platform != "darwin" else "Spotify"],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def start_spotify() -> bool:
+    """Start the Spotify desktop app minimized, without a console window. Returns True when a start was made."""
+    cmd = find_spotify()
+    if not cmd:
+        return False
+    try:
+        if sys.platform == "win32":
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = _SW_SHOWMINNOACTIVE
+            try:
+                subprocess.Popen(cmd, startupinfo=si, close_fds=True,
+                                 creationflags=_CREATE_NEW_PROCESS_GROUP | _CREATE_BREAKAWAY_FROM_JOB)
+            except OSError:  # the job of the terminal may refuse a breakaway
+                subprocess.Popen(cmd, startupinfo=si, close_fds=True, creationflags=_CREATE_NEW_PROCESS_GROUP)
+        else:
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def hide_spotify_windows(timeout: float = 15.0) -> int:
+    """Windows only: hide every top-level Spotify window (the app keeps playing). Returns the number hidden."""
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    hidden = 0
+    deadline = time.monotonic() + timeout
+
+    def is_spotify(hwnd) -> bool:
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            buf = ctypes.create_unicode_buffer(520)
+            size = wintypes.DWORD(len(buf))
+            if not kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                return False
+            return buf.value.lower().endswith("\\spotify.exe")
+        finally:
+            kernel32.CloseHandle(h)
+
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    while time.monotonic() < deadline:
+        found = []
+
+        def cb(hwnd, _):
+            if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd) > 0 and is_spotify(hwnd):
+                found.append(hwnd)
+            return True
+
+        user32.EnumWindows(proc(cb), 0)
+        for hwnd in found:
+            user32.ShowWindow(hwnd, _SW_HIDE)
+            hidden += 1
+        if hidden:
+            return hidden
+        time.sleep(0.5)
+    return hidden
+
+
+def show_spotify_windows() -> None:
+    """Windows only: bring back hidden Spotify windows (spotifytui show)."""
+    if sys.platform != "win32":
+        return
+    exe = find_spotify()
+    if exe:  # starting Spotify.exe again while it runs brings its window back
+        subprocess.Popen([exe[0]], close_fds=True, creationflags=_CREATE_NEW_PROCESS_GROUP)
+
+
+def this_computer() -> str:
+    """The name Spotify Connect gives this computer (the host name)."""
+    return platform.node()
