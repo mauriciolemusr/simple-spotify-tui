@@ -100,6 +100,21 @@ def test_unknown_or_broken_prefs_fall_back_quietly(prefs_file):
     assert run(go()) in app_mod.SpotifyApp.theme_names() + ["textual-dark"]
 
 
+def test_late_tick_while_closing_does_not_crash(prefs_file):
+    """A timer tick or worker callback can arrive after the widgets are gone (app closing)."""
+    async def go():
+        a = make_app()
+        async with a.run_test() as pilot:
+            await pilot.pause()
+            a._current = {"name": "Song", "artist": "Artist"}
+            a._is_playing, a._duration_ms = True, 60_000
+            await a.query_one("#now-playing").remove()
+            a._tick()                  # must not raise NoMatches
+            a._render_now_playing()
+
+    run(go())
+
+
 def test_demo_loads_playlists_and_plays_a_track(prefs_file):
     async def go():
         a = make_app()

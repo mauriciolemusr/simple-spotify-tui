@@ -298,10 +298,12 @@ class SpotifyApp(App):
         self._render_now_playing()
 
     def _render_now_playing(self) -> None:
+        bars = self.query("#now-playing")
+        if not bars:
+            return  # the app is closing: a late timer tick or worker callback has no bar to draw on
+        now_playing = bars.first(NowPlaying)
         if not self._current.get("name"):
-            self.query_one("#now-playing", NowPlaying).update(
-                "[dim]No track playing[/]"
-            )
+            now_playing.update("[dim]No track playing[/]")
             return
 
         icon = "[green]▶[/]" if self._is_playing else "[dim]⏸[/]"
@@ -320,7 +322,7 @@ class SpotifyApp(App):
 
         line1 = f" {icon} [bold]{self._current['name']}[/] — {self._current['artist']}"
         line2 = f" [dim]{elapsed}[/] {bar} [dim]{total}[/]   Vol {self._volume}%  {shuf}  {rep}"
-        self.query_one("#now-playing", NowPlaying).update(f"{line1}\n{line2}")
+        now_playing.update(f"{line1}\n{line2}")
 
     # ── Key bindings ──────────────────────────────────────────────────
 
