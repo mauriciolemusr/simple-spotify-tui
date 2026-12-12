@@ -62,6 +62,11 @@ def _this_computer(devices: list[dict], before: set | None = None) -> dict | Non
     return None
 
 
+# Set by pick_device: True when playback runs on the Spotify desktop app of THIS computer
+# (then spotifytui quits that app when it exits).
+PLAYS_ON_THIS_COMPUTER = False
+
+
 def pick_device(sp: spotipy.Spotify, launch: bool = True, background: bool = True) -> tuple[str, str]:
     """Find a Spotify Connect device. Returns (device_id, device_name).
 
@@ -90,6 +95,8 @@ def pick_device(sp: spotipy.Spotify, launch: bool = True, background: bool = Tru
             print("  Spotify desktop app not found; looking for other devices.")
 
     if mine:
+        global PLAYS_ON_THIS_COMPUTER
+        PLAYS_ON_THIS_COMPUTER = True
         print(f"Using device: {mine['name']}")
         return mine["id"], mine["name"]
 
