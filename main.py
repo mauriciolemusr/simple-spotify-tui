@@ -1,9 +1,18 @@
 """CLI entry point for spotify-tui (command: spotifytui; spotify-tui also works)."""
 
 import argparse
+import getpass
 import sys
 
 import launcher
+
+
+def _version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("spotify-tui")
+    except Exception:  # running from a source checkout
+        return "dev"
 
 
 def setup():
@@ -25,7 +34,7 @@ def setup():
         print("  Client ID is required.")
         sys.exit(1)
 
-    client_secret = input("  Client Secret: ").strip()
+    client_secret = getpass.getpass("  Client Secret (hidden while you type): ").strip()
     if not client_secret:
         print("  Client Secret is required.")
         sys.exit(1)
@@ -62,9 +71,16 @@ def cli():
                         help="do not start the Spotify desktop app; use a device that already runs")
     parser.add_argument("--visible", action="store_true",
                         help="start the Spotify desktop app minimized, but do not hide its window")
+    parser.add_argument("--theme", metavar="NAME",
+                        help="use this theme for this run (see `spotifytui themes`); your saved theme is kept")
+    parser.add_argument("--demo", action="store_true",
+                        help="try the interface with sample data: no Spotify account, no network")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("setup", help="Run the setup wizard")
     sub.add_parser("show", help="Bring back the hidden Spotify desktop window")
+    sub.add_parser("themes", help="List the themes")
+    sub.add_parser("where", help="Show where the config, token cache and settings are stored")
     args = parser.parse_args()
 
     if args.command == "setup":
@@ -72,6 +88,25 @@ def cli():
         return
     if args.command == "show":
         launcher.show_spotify_windows()
+        return
+    if args.command == "where":
+        d = launcher.config_dir()
+        print(f"config folder : {d}")
+        print(f"credentials   : {d / '.env'}  (exists: {(d / '.env').exists()})")
+        print(f"login token   : {d / '.cache'}  (exists: {(d / '.cache').exists()})")
+        print(f"settings      : {d / 'prefs.json'}  (exists: {(d / 'prefs.json').exists()})")
+        return
+    if args.command == "themes":
+        from app import SpotifyApp, _load_prefs
+        saved = _load_prefs().get("theme")
+        for name in sorted(SpotifyApp.theme_names()):
+            print(f"{'*' if name == saved else ' '} {name}")
+        return
+
+    if args.demo:
+        import demo
+        from app import SpotifyApp
+        SpotifyApp(demo.DemoSpotify(), demo.DemoSpotify.DEVICE["id"], "Demo device", theme=args.theme).run()
         return
 
     # Check if config exists, auto-run setup if missing
@@ -85,7 +120,7 @@ def cli():
 
     sp = spotify.get_spotify()
     device_id, device_name = spotify.pick_device(sp, launch=not args.no_launch, background=not args.visible)
-    SpotifyApp(sp, device_id, device_name).run()
+    SpotifyApp(sp, device_id, device_name, theme=args.theme).run()
 
 
 if __name__ == "__main__":

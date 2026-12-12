@@ -40,8 +40,14 @@ def find_spotify() -> list[str] | None:
         if Path("/Applications/Spotify.app").exists() or (Path.home() / "Applications" / "Spotify.app").exists():
             return ["open", "-g", "-a", "Spotify"]  # -g: do not bring it to the front
         return None
-    exe = shutil.which("spotify")
-    return [exe, "--minimized"] if exe else None
+    exe = shutil.which("spotify")  # distro package, snap (/snap/bin) or the .deb from spotify.com
+    if exe:
+        return [exe, "--minimized"]
+    flatpak = shutil.which("flatpak")
+    if flatpak and subprocess.run([flatpak, "info", "com.spotify.Client"], capture_output=True,
+                                  timeout=10).returncode == 0:
+        return [flatpak, "run", "com.spotify.Client", "--minimized"]
+    return None
 
 
 def spotify_running() -> bool:

@@ -12,13 +12,20 @@ _PREFS_FILE = spotify.CONFIG_DIR / "prefs.json"
 
 def _load_prefs() -> dict:
     try:
-        return json.loads(_PREFS_FILE.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
+        data = json.loads(_PREFS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
         return {}
 
 
 def _save_prefs(prefs: dict) -> None:
-    _PREFS_FILE.write_text(json.dumps(prefs))
+    """Write prefs.json atomically (a crash never leaves a half-written file). Never raises."""
+    try:
+        tmp = _PREFS_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+        tmp.replace(_PREFS_FILE)
+    except OSError:
+        pass
 
 from textual import work
 from textual.app import App, ComposeResult
@@ -33,7 +40,7 @@ class NowPlaying(Static):
     DEFAULT_CSS = """
     NowPlaying {
         dock: bottom;
-        height: 3;
+        height: 4;
         background: $surface;
         border-top: solid $primary-background;
         padding: 0 1;
@@ -42,6 +49,7 @@ class NowPlaying(Static):
 
 
 class SpotifyApp(App):
+    TITLE = "spotifytui"
     CSS = """
     #main-layout {
         height: 1fr;
@@ -90,7 +98,9 @@ class SpotifyApp(App):
         Binding("q", "quit_app", "Quit", show=True),
     ]
 
-    def __init__(self, sp: spotipy.Spotify, device_id: str, device_name: str):
+    def __init__(self, sp: spotipy.Spotify, device_id: str, device_name: str, theme: str | None = None):
+        self._prefs_ready = False
+        self._theme_override = theme
         super().__init__()
         self._sp = sp
         self._device_id = device_id
@@ -124,9 +134,10 @@ class SpotifyApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        saved_theme = _load_prefs().get("theme")
+        saved_theme = self._theme_override or _load_prefs().get("theme")
         if saved_theme and saved_theme in self.available_themes:
             self.theme = saved_theme
+        self._prefs_ready = True
         table = self.query_one("#track-table", DataTable)
         table.add_columns("#", "Title", "Artist", "Duration")
         self._load_playlists()
@@ -437,13 +448,25 @@ class SpotifyApp(App):
 
     # ── Theme ─────────────────────────────────────────────────────────
 
+    @classmethod
+    def theme_names(cls) -> list[str]:
+        """All theme names (built-in Textual themes), without starting the app."""
+        from textual.theme import BUILTIN_THEMES
+        return [n for n in BUILTIN_THEMES if n != "textual-ansi"]
+
+    def watch_theme(self, theme_name: str) -> None:
+        """Save every theme change (the `t` key AND the Ctrl+P theme picker) for the next start."""
+        if not self._prefs_ready:
+            return  # Textual sets its default theme at start; do not overwrite the saved one with it
+        prefs = _load_prefs()
+        if prefs.get("theme") != theme_name:
+            prefs["theme"] = theme_name
+            _save_prefs(prefs)
+
     def action_next_theme(self) -> None:
         themes = sorted(self.available_themes.keys())
         idx = themes.index(self.theme) if self.theme in themes else -1
         self.theme = themes[(idx + 1) % len(themes)]
-        prefs = _load_prefs()
-        prefs["theme"] = self.theme
-        _save_prefs(prefs)
         t = self.available_themes[self.theme]
         colors = [f"[{val}]██[/] {name}" for name, val in [("pri", t.primary), ("sec", t.secondary), ("acc", t.accent), ("suc", t.success), ("warn", t.warning), ("err", t.error)] if val]
         swatch = "  ".join(colors) if colors else ""
