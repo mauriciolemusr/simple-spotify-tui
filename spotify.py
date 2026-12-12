@@ -1,9 +1,10 @@
 """Spotify API layer — thin wrappers around spotipy for the TUI."""
 
 import time
-from pathlib import Path
 
-CONFIG_DIR = Path.home() / ".config" / "spotify-tui"
+import launcher
+
+CONFIG_DIR = launcher.config_dir()
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
 from dotenv import load_dotenv
@@ -37,26 +38,78 @@ def get_spotify() -> spotipy.Spotify:
     return sp
 
 
-def pick_device(sp: spotipy.Spotify) -> tuple[str, str]:
-    """List Spotify Connect devices and let the user choose. Returns (device_id, device_name)."""
-    devices = []
+def _devices(sp: spotipy.Spotify) -> list[dict]:
+    try:
+        return sp.devices().get("devices", [])
+    except Exception:
+        return []
+
+
+def _this_computer(devices: list[dict], before: set | None = None) -> dict | None:
+    """The Connect device of this computer: a Computer device named like this host.
+
+    `before`: device ids seen before we started the app; a single NEW Computer device is then ours too
+    (the desktop app may use a display name that differs from the host name)."""
+    host = launcher.this_computer().lower()
+    computers = [d for d in devices if d.get("type") == "Computer"]
+    for d in computers:
+        if d.get("name", "").lower() == host:
+            return d
+    if before is not None:
+        new = [d for d in computers if d.get("id") not in before]
+        if len(new) == 1:
+            return new[0]
+    return None
+
+
+def pick_device(sp: spotipy.Spotify, launch: bool = True, background: bool = True) -> tuple[str, str]:
+    """Find a Spotify Connect device. Returns (device_id, device_name).
+
+    If this computer has no device yet and `launch` is on, start the Spotify desktop app minimized (and hide its
+    window when `background` is on), then wait for its device. This computer's device is chosen without a prompt.
+    """
+    devices = _devices(sp)
+    mine = _this_computer(devices)
+
+    if not mine and launch and not launcher.spotify_running():
+        before = {d.get("id") for d in devices}
+        if launcher.start_spotify():
+            print("  Starting Spotify in the background...")
+            for attempt in range(20):  # the app needs a few seconds to log in and show up as a device
+                time.sleep(1.5)
+                devices = _devices(sp)
+                mine = _this_computer(devices, before)
+                if mine:
+                    break
+            # Hide the window only once the app is logged in and online: a login window must stay visible.
+            if mine and background:
+                launcher.hide_spotify_windows(timeout=5)
+            elif not mine:
+                print("  Spotify started but is not online yet. If it shows a login window, log in once.")
+        else:
+            print("  Spotify desktop app not found; looking for other devices.")
+
+    if mine:
+        print(f"Using device: {mine['name']}")
+        return mine["id"], mine["name"]
+
     for attempt in range(6):
-        try:
-            devices = sp.devices().get("devices", [])
-        except Exception as e:
-            if attempt == 5:
-                print(f"ERROR: Could not fetch devices: {e}")
-                raise SystemExit(1)
         if devices:
             break
-        if attempt < 5:
-            print(f"  Waiting for devices... ({attempt + 1}/5)")
-            time.sleep(2)
+        print(f"  Waiting for devices... ({attempt + 1}/5)")
+        time.sleep(2)
+        devices = _devices(sp)
 
     if not devices:
         print("ERROR: No Spotify Connect devices found.")
-        print("Make sure you have Spotify open on a device (phone, desktop, web player, spotifyd, etc.)")
+        print("Install the Spotify desktop app, or open Spotify on a phone or the web player, then try again.")
         raise SystemExit(1)
+
+    active = [d for d in devices if d.get("is_active")]
+    if len(active) == 1 and len(devices) > 1:
+        d = active[0]
+        print(f"Using active device: {d['name']}")
+        return d["id"], d["name"]
 
     if len(devices) == 1:
         d = devices[0]

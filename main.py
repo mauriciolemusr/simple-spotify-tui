@@ -1,12 +1,14 @@
-"""CLI entry point for spotify-tui."""
+"""CLI entry point for spotify-tui (command: spotifytui; spotify-tui also works)."""
 
 import argparse
 import sys
 
+import launcher
+
+
 def setup():
     """Interactive first-time configuration wizard."""
-    from pathlib import Path
-    config_dir = Path.home() / ".config" / "spotify-tui"
+    config_dir = launcher.config_dir()
     env_file = config_dir / ".env"
 
     print()
@@ -46,28 +48,34 @@ def setup():
     spotify.get_spotify()
 
     print()
-    print("  Setup complete! Run `spotify-tui` to start.")
-    print("  Tip: alias music='spotify-tui'")
+    print("  Setup complete! Run `spotifytui` to start.")
     print()
 
 
 def cli():
     """Main entry point."""
     parser = argparse.ArgumentParser(
-        prog="spotify-tui",
+        prog="spotifytui",
         description="Terminal UI for Spotify",
     )
+    parser.add_argument("--no-launch", action="store_true",
+                        help="do not start the Spotify desktop app; use a device that already runs")
+    parser.add_argument("--visible", action="store_true",
+                        help="start the Spotify desktop app minimized, but do not hide its window")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("setup", help="Run the setup wizard")
+    sub.add_parser("show", help="Bring back the hidden Spotify desktop window")
     args = parser.parse_args()
 
     if args.command == "setup":
         setup()
         return
+    if args.command == "show":
+        launcher.show_spotify_windows()
+        return
 
     # Check if config exists, auto-run setup if missing
-    from pathlib import Path
-    env_file = Path.home() / ".config" / "spotify-tui" / ".env"
+    env_file = launcher.config_dir() / ".env"
     if not env_file.exists():
         print("  No config found. Running first-time setup...\n")
         setup()
@@ -76,7 +84,7 @@ def cli():
     from app import SpotifyApp
 
     sp = spotify.get_spotify()
-    device_id, device_name = spotify.pick_device(sp)
+    device_id, device_name = spotify.pick_device(sp, launch=not args.no_launch, background=not args.visible)
     SpotifyApp(sp, device_id, device_name).run()
 
 
