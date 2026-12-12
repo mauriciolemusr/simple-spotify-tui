@@ -122,11 +122,15 @@ def cli():
 
     sp = spotify.get_spotify()
     device_id, device_name = spotify.pick_device(sp, launch=not args.no_launch, background=not args.visible)
+    quit_on_exit = spotify.PLAYS_ON_THIS_COMPUTER and not args.keep_spotify
+    # The guard covers the exits where no code of ours runs: the terminal window closed, a kill, a crash.
+    guard = launcher.start_guard() if quit_on_exit else None
     try:
         SpotifyApp(sp, device_id, device_name, theme=args.theme).run()
-    finally:  # also on Ctrl+C or a crash
-        if spotify.PLAYS_ON_THIS_COMPUTER and not args.keep_spotify:
+    finally:  # q, Ctrl+C or an error: pause first, then quit (nicer than the guard's plain quit)
+        if quit_on_exit:
             quit_desktop_app(sp, device_id)
+        launcher.stop_guard(guard)
 
 
 def quit_desktop_app(sp, device_id: str) -> None:
