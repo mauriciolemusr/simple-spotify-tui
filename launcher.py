@@ -63,8 +63,11 @@ def spotify_running() -> bool:
         return False
 
 
-def quit_spotify(timeout: float = 5.0) -> bool:
+def quit_spotify(timeout: float = 1.0) -> bool:
     """Quit the Spotify desktop app on this computer. Asks it to close first, then forces it.
+
+    `timeout`: how long the close request gets before the forced end. Short on purpose: Spotify often only
+    hides in the tray on a close request, so a long wait just keeps the music playing.
 
     Returns True when no Spotify process runs afterwards. Never raises.
     """
@@ -102,7 +105,7 @@ def _wait_gone(timeout: float) -> bool:
     while time.monotonic() < deadline:
         if not spotify_running():
             return True
-        time.sleep(0.25)
+        time.sleep(0.1)
     return not spotify_running()
 
 
@@ -187,3 +190,70 @@ def show_spotify_windows() -> None:
 def this_computer() -> str:
     """The name Spotify Connect gives this computer (the host name)."""
     return platform.node()
+
+
+# ── Exit guard ──────────────────────────────────────────────────────
+# A clean quit (q, Ctrl+C) runs main's own exit code. Closing the terminal window, a Task Manager kill or a
+# crash of the terminal ends spotifytui with no chance to run any code. So a tiny hidden guard process waits for
+# spotifytui to end, however it ends, and then quits the Spotify app.
+
+
+def start_guard(pid: int | None = None) -> subprocess.Popen | None:
+    """Start the hidden guard for process `pid` (default: this process). Returns the guard, or None."""
+    cmd = [sys.executable, os.path.abspath(__file__), "guard", str(pid or os.getpid())]
+    try:
+        if sys.platform == "win32":
+            nw = 0x08000000  # CREATE_NO_WINDOW: own hidden console, so closing the terminal does not reach it
+            try:
+                return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, close_fds=True,
+                                        creationflags=nw | _CREATE_NEW_PROCESS_GROUP | _CREATE_BREAKAWAY_FROM_JOB)
+            except OSError:  # the job of the terminal may refuse a breakaway
+                return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, close_fds=True,
+                                        creationflags=nw | _CREATE_NEW_PROCESS_GROUP)
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                close_fds=True, start_new_session=True)  # own session: survives the terminal's SIGHUP
+    except OSError:
+        return None
+
+
+def stop_guard(guard: subprocess.Popen | None) -> None:
+    """End the guard after a clean quit (main already quit Spotify itself)."""
+    if guard and guard.poll() is None:
+        try:
+            guard.kill()
+        except OSError:
+            pass
+
+
+def _wait_for_exit(pid: int) -> None:
+    """Block until process `pid` has ended."""
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not h:
+            return  # already gone
+        try:
+            k32.WaitForSingleObject(h, 0xFFFFFFFF)  # INFINITE
+        finally:
+            k32.CloseHandle(h)
+        return
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            pass
+        time.sleep(0.5)
+
+
+def _guard_main(pid: int) -> None:
+    _wait_for_exit(pid)
+    quit_spotify()
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "guard":
+    _guard_main(int(sys.argv[2]))

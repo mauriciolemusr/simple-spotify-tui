@@ -131,7 +131,7 @@ When this computer has no Spotify device online, `spotifytui` starts the Spotify
 
 If Spotify asks you to log in, its window stays visible so you can do that once.
 
-When you quit `spotifytui` (`q`, or Ctrl+C), it pauses the music and quits the Spotify app on this
+When you quit `spotifytui` (`q`, Ctrl+C, or by closing the terminal window), it quits the Spotify app on this
 computer too. It never closes Spotify on your phone or another device. Use `--keep-spotify` to leave it running.
 
 Prefer another device (phone, speaker, `spotifyd`)? Start it first, then run `spotifytui --no-launch`.
