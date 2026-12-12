@@ -71,6 +71,8 @@ def cli():
                         help="do not start the Spotify desktop app; use a device that already runs")
     parser.add_argument("--visible", action="store_true",
                         help="start the Spotify desktop app minimized, but do not hide its window")
+    parser.add_argument("--keep-spotify", action="store_true",
+                        help="leave the Spotify desktop app running when you quit")
     parser.add_argument("--theme", metavar="NAME",
                         help="use this theme for this run (see `spotifytui themes`); your saved theme is kept")
     parser.add_argument("--demo", action="store_true",
@@ -120,7 +122,21 @@ def cli():
 
     sp = spotify.get_spotify()
     device_id, device_name = spotify.pick_device(sp, launch=not args.no_launch, background=not args.visible)
-    SpotifyApp(sp, device_id, device_name, theme=args.theme).run()
+    try:
+        SpotifyApp(sp, device_id, device_name, theme=args.theme).run()
+    finally:  # also on Ctrl+C or a crash
+        if spotify.PLAYS_ON_THIS_COMPUTER and not args.keep_spotify:
+            quit_desktop_app(sp, device_id)
+
+
+def quit_desktop_app(sp, device_id: str) -> None:
+    """Stop the music, then quit the Spotify desktop app of this computer."""
+    try:
+        sp.pause_playback(device_id=device_id)
+    except Exception:
+        pass  # already paused, or offline: quit anyway
+    if not launcher.quit_spotify():
+        print("  Could not quit the Spotify app. Close it from the tray.")
 
 
 if __name__ == "__main__":
