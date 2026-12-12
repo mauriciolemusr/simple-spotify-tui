@@ -63,8 +63,11 @@ def spotify_running() -> bool:
         return False
 
 
-def quit_spotify(timeout: float = 5.0) -> bool:
+def quit_spotify(timeout: float = 1.0) -> bool:
     """Quit the Spotify desktop app on this computer. Asks it to close first, then forces it.
+
+    `timeout`: how long the close request gets before the forced end. Short on purpose: Spotify often only
+    hides in the tray on a close request, so a long wait just keeps the music playing.
 
     Returns True when no Spotify process runs afterwards. Never raises.
     """
@@ -102,7 +105,7 @@ def _wait_gone(timeout: float) -> bool:
     while time.monotonic() < deadline:
         if not spotify_running():
             return True
-        time.sleep(0.25)
+        time.sleep(0.1)
     return not spotify_running()
 
 
@@ -249,7 +252,7 @@ def _wait_for_exit(pid: int) -> None:
 
 def _guard_main(pid: int) -> None:
     _wait_for_exit(pid)
-    quit_spotify(timeout=3)
+    quit_spotify()
 
 
 if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "guard":

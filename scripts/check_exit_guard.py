@@ -42,7 +42,7 @@ def gone(seconds: float) -> bool:
     while time.monotonic() < end:
         if not launcher.spotify_running():
             return True
-        time.sleep(0.25)
+        time.sleep(0.05)
     return False
 
 
@@ -51,9 +51,10 @@ def case(name: str, flags: int, end_app) -> bool:
         sp, a = fake_spotify(Path(d)), app(flags)
         try:
             time.sleep(3)
+            t0 = time.monotonic()
             end_app(a)
             ok = gone(15)
-            print(f"{'PASS' if ok else 'FAIL'}  {name}")
+            print(f"{'PASS' if ok else 'FAIL'}  {name}  (Spotify gone {time.monotonic() - t0:.1f} s after the app ended)")
             return ok
         finally:
             for p in (a, sp):
